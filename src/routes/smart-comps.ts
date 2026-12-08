@@ -32,6 +32,7 @@ import {
   type MarketTier,
   type WaterfrontType,
 } from "../data/hamptons-market-data.js";
+import { addressKey, realPhotos } from "../lib/display-photo.js";
 
 const smartCompsRouter = new Hono();
 
@@ -772,6 +773,36 @@ async function fetchCompsByVillage(
   return res.json() as Promise<CompSale[]>;
 }
 
+/**
+ * Real photos from featured listings, keyed by street. Comparable sales have
+ * no photo columns. A comp only gets an image when the same property is a
+ * listing with its own photo. Otherwise the response uses null.
+ */
+async function fetchListingPhotoIndex(): Promise<Map<string, string[]>> {
+  const index = new Map<string, string[]>();
+  try {
+    const url = `${SUPABASE_URL}/rest/v1/featured_listings?select=address,image_url,image_urls`;
+    const res = await fetch(url, {
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` },
+    });
+    if (!res.ok) return index;
+    const rows = (await res.json()) as Array<{
+      address: string | null;
+      image_url: string | null;
+      image_urls: string | null;
+    }>;
+    for (const row of rows) {
+      const key = addressKey(row.address);
+      const photos = realPhotos(row.image_url, row.image_urls);
+      if (!key || photos.length === 0) continue;
+      index.set(key, photos);
+    }
+  } catch (error) {
+    console.error("[SmartComps] Listing photo lookup failed:", error);
+  }
+  return index;
+}
+
 // =============================================================================
 // SCHEMA
 // =============================================================================
@@ -1106,6 +1137,8 @@ smartCompsRouter.post("/analyze", async (c) => {
 
     console.log(`[SmartComps v4] Returning ${scored.length} comps (${isValuationMode ? "VALUATION" : "COMP"} mode, strategy: ${strategyUsed}${valuation ? ", est: $" + valuation.estimated_value.toLocaleString() : ""})`);
 
+    const listingPhotos = await fetchListingPhotoIndex();
+
     return c.json({
       success: true,
       mode: isValuationMode ? "valuation" : "comp",
@@ -1134,9 +1167,13 @@ smartCompsRouter.post("/analyze", async (c) => {
         : null,
       construction_costs: getConstructionCost(subject.village),
       flips_detected: scored.filter(c => c.flip_info?.is_flip).length,
-      comps: scored.map(comp => ({
+      comps: scored.map(comp => {
+        const photos = listingPhotos.get(addressKey(comp.address)) || [];
+        return {
         address: comp.address,
         village: comp.village,
+        image_url: photos[0] ?? null,
+        image_urls: photos,
         sold_price: comp.sold_price,
         adjusted_price: comp.adjusted_price,
         time_adjustment: comp.time_adjustment,
@@ -1157,7 +1194,8 @@ smartCompsRouter.post("/analyze", async (c) => {
         condition: comp.condition,
         land_value: comp.land_value,
         flip_info: comp.flip_info,
-      })),
+      };
+      }),
       stats,
     });
   } catch (error: any) {

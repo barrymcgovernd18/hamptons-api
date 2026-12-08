@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { PrismaClient } from "@prisma/client";
+import { realPhotos } from "../lib/display-photo.js";
 
 const prisma = new PrismaClient();
 
@@ -31,6 +32,7 @@ interface SupabaseArticle {
   pull_quote?: string;
   approval_status?: string;
   content_images?: string;
+  photos?: string | null;
 }
 
 // ---------- helpers ----------
@@ -413,7 +415,8 @@ webPagesRouter.get("/article/:id", async (c) => {
     const ogDescription = article.excerpt
       ? escapeHtml(article.excerpt.substring(0, 200))
       : "";
-    const ogImage = escapeHtml(article.image_url || "");
+    const hero = realPhotos(article.image_url, article.photos, article.content_images)[0] ?? null;
+    const ogImage = hero ? escapeHtml(hero) : "";
     const ogTitle = escapeHtml(article.title);
 
     const html = `<!DOCTYPE html>
@@ -427,15 +430,15 @@ webPagesRouter.get("/article/:id", async (c) => {
   <meta property="og:type" content="article">
   <meta property="og:title" content="${ogTitle}">
   <meta property="og:description" content="${ogDescription}">
-  <meta property="og:image" content="${ogImage}">
+  ${ogImage ? `<meta property="og:image" content="${ogImage}">` : ""}
   <meta property="og:url" content="${escapeHtml(pageUrl)}">
   <meta property="og:site_name" content="Hamptons Coastal">
 
   <!-- Twitter -->
-  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:card" content="${ogImage ? "summary_large_image" : "summary"}">
   <meta name="twitter:title" content="${ogTitle}">
   <meta name="twitter:description" content="${ogDescription}">
-  <meta name="twitter:image" content="${ogImage}">
+  ${ogImage ? `<meta name="twitter:image" content="${ogImage}">` : ""}
 
   <!-- Apple Smart App Banner -->
   <meta name="apple-itunes-app" content="app-id=${APP_ID}">
@@ -445,7 +448,7 @@ webPagesRouter.get("/article/:id", async (c) => {
 <body>
   ${topBar()}
 
-  ${article.image_url ? `<img class="hero-img" src="${escapeHtml(article.image_url)}" alt="${ogTitle}">` : ""}
+  ${hero ? `<img class="hero-img" src="${escapeHtml(hero)}" alt="${ogTitle}">` : ""}
 
   <div class="content">
     ${article.category_name ? `<span class="category-badge">${escapeHtml(article.category_name)}</span>` : ""}
@@ -496,7 +499,8 @@ webPagesRouter.get("/listing/:id", async (c) => {
     const ogDescription = escapeHtml(
       `${priceFormatted} | ${listing.beds} Bed, ${listing.baths} Bath | ${listing.village}`
     );
-    const ogImage = escapeHtml(listing.image_url || "");
+    const hero = realPhotos(listing.image_url, listing.image_urls)[0] ?? null;
+    const ogImage = hero ? escapeHtml(hero) : "";
 
     const descriptionHtml = listing.description
       ? contentToHtml(listing.description)
@@ -513,15 +517,15 @@ webPagesRouter.get("/listing/:id", async (c) => {
   <meta property="og:type" content="website">
   <meta property="og:title" content="${ogTitle}">
   <meta property="og:description" content="${ogDescription}">
-  <meta property="og:image" content="${ogImage}">
+  ${ogImage ? `<meta property="og:image" content="${ogImage}">` : ""}
   <meta property="og:url" content="${escapeHtml(pageUrl)}">
   <meta property="og:site_name" content="Hamptons Coastal">
 
   <!-- Twitter -->
-  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:card" content="${ogImage ? "summary_large_image" : "summary"}">
   <meta name="twitter:title" content="${ogTitle}">
   <meta name="twitter:description" content="${ogDescription}">
-  <meta name="twitter:image" content="${ogImage}">
+  ${ogImage ? `<meta name="twitter:image" content="${ogImage}">` : ""}
 
   <!-- Apple Smart App Banner -->
   <meta name="apple-itunes-app" content="app-id=${APP_ID}">
@@ -531,7 +535,7 @@ webPagesRouter.get("/listing/:id", async (c) => {
 <body>
   ${topBar()}
 
-  ${listing.image_url ? `<img class="hero-img" src="${escapeHtml(listing.image_url)}" alt="${ogTitle}">` : ""}
+  ${hero ? `<img class="hero-img" src="${escapeHtml(hero)}" alt="${ogTitle}">` : ""}
 
   <div class="content">
     <div class="listing-header">

@@ -3650,7 +3650,7 @@ adminRouter.post("/create-barry-listing", async (c) => {
         agent_company: "Ledger & Stone",
         created_at: new Date(),
         updated_at: new Date(),
-        image_url: "https://tfzkenrmzoxrkdntkada.supabase.co/storage/v1/object/public/listing-images/articles/lib_hamptons_classic_estate.jpg"
+        image_url: ""
       }
     });
 
