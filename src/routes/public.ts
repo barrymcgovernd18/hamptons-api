@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { PrismaClient } from "@prisma/client";
 import type { Listing } from "@prisma/client";
+import { realPhotos } from "../lib/display-photo.js";
 
 // Create local prisma instance for this route (used for listings only)
 const prisma = new PrismaClient();
@@ -48,6 +49,7 @@ interface SupabaseArticle {
   pull_quote?: string;
   approval_status?: string;
   content_images?: string;
+  photos?: string | null;
   created_at: string;
 }
 
@@ -110,6 +112,9 @@ function transformArticle(article: SupabaseArticle) {
 
   // Derive marketId from location field
   const marketId = LOCATION_TO_MARKET_ID[article.location] || article.market_id || "hamptons";
+  // Prefer a real photo from any image field. Generic cards and stock homes
+  // become null so the app can render an empty state instead of one repeated picture.
+  const photos = realPhotos(article.image_url, article.photos, article.content_images);
 
   return {
     id: article.id,
@@ -125,13 +130,13 @@ function transformArticle(article: SupabaseArticle) {
     author: article.author,
     location: article.location,
     marketId,
-    imageUrl: article.image_url,
+    imageUrl: photos[0] ?? null,
     readingTime: article.reading_time,
     featured: article.is_featured,
     pullQuote: article.pull_quote || null,
     statCallout: undefined,
     publishedAt: article.published_at,
-    contentImages: article.content_images || null,
+    contentImages: photos.length > 1 ? JSON.stringify(photos.slice(1)) : null,
   };
 }
 
@@ -427,7 +432,9 @@ publicRouter.get("/listings", async (c) => {
     });
 
     // Transform to match website's expected format
-    const transformed = listings.map((listing: Listing) => ({
+    const transformed = listings.map((listing: Listing) => {
+      const photos = realPhotos(listing.image_url, listing.image_urls);
+      return {
       id: listing.id,
       address: listing.address,
       village: listing.village,
@@ -439,8 +446,8 @@ publicRouter.get("/listings", async (c) => {
       sqft: listing.sqft,
       acres: listing.acres,
       yearBuilt: listing.year_built,
-      imageUrl: listing.image_url,
-      imageUrls: listing.image_urls ? JSON.parse(listing.image_urls) : undefined,
+      imageUrl: photos[0] ?? null,
+      imageUrls: photos,
       brokerName: listing.broker_name,
       brokerCompany: listing.broker_company,
       brokerPhone: listing.broker_phone,
@@ -451,7 +458,8 @@ publicRouter.get("/listings", async (c) => {
       latitude: listing.latitude,
       longitude: listing.longitude,
       createdAt: listing.created_at.toISOString(),
-    }));
+    };
+    });
 
     return c.json({
       success: true,
@@ -476,6 +484,7 @@ publicRouter.get("/listings/:id", async (c) => {
       return c.json({ error: "Listing not found" }, 404);
     }
 
+    const photos = realPhotos(listing.image_url, listing.image_urls);
     return c.json({
       success: true,
       listing: {
@@ -490,8 +499,8 @@ publicRouter.get("/listings/:id", async (c) => {
         sqft: listing.sqft,
         acres: listing.acres,
         yearBuilt: listing.year_built,
-        imageUrl: listing.image_url,
-        imageUrls: listing.image_urls ? JSON.parse(listing.image_urls) : undefined,
+        imageUrl: photos[0] ?? null,
+        imageUrls: photos,
         brokerName: listing.broker_name,
         brokerCompany: listing.broker_company,
         brokerPhone: listing.broker_phone,
@@ -948,7 +957,9 @@ publicRouter.get("/agent-profile/:email", async (c) => {
         brokerCompany: agentRequest.broker_company,
         agentNumber: agentRequest.agent_number,
         tier: user?.tier || 'verified',
-        listings: agentListings.map((l) => ({
+        listings: agentListings.map((l) => {
+          const photos = realPhotos(l.image_url, l.image_urls);
+          return {
           id: l.id,
           address: l.address,
           village: l.village,
@@ -962,11 +973,12 @@ publicRouter.get("/agent-profile/:email", async (c) => {
           acres: l.acres,
           yearBuilt: l.year_built,
           description: l.description,
-          imageUrl: l.image_url,
-          imageUrls: l.image_urls ? JSON.parse(l.image_urls) : [],
+          imageUrl: photos[0] ?? null,
+          imageUrls: photos,
           listingStatus: l.listing_status,
           submittedAt: l.submitted_at.toISOString(),
-        })),
+        };
+        }),
       },
     });
   } catch (error) {
@@ -1025,7 +1037,9 @@ publicRouter.get("/agent-profile-by-name/:name", async (c) => {
         licenseNumber: agentRequest.license_number,
         brokerCompany: agentRequest.broker_company,
         agentNumber: agentRequest.agent_number,
-        listings: agentListings.map((l) => ({
+        listings: agentListings.map((l) => {
+          const photos = realPhotos(l.image_url, l.image_urls);
+          return {
           id: l.id,
           address: l.address,
           village: l.village,
@@ -1035,10 +1049,12 @@ publicRouter.get("/agent-profile-by-name/:name", async (c) => {
           beds: l.beds,
           baths: l.baths,
           sqft: l.sqft,
-          imageUrl: l.image_url,
+          imageUrl: photos[0] ?? null,
+          imageUrls: photos,
           listingStatus: l.listing_status,
           submittedAt: l.submitted_at.toISOString(),
-        })),
+        };
+        }),
       },
     });
   } catch (error) {
